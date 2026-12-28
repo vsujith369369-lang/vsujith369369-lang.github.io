@@ -381,6 +381,7 @@ function createFactoryScene(THREE, canvas, { interactive, OrbitControls }) {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
+    if (reducedMotion) renderer.render(scene, camera);
   });
   resizeObserver.observe(canvas.parentElement);
   function renderFrame() {
