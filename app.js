@@ -1,9 +1,67 @@
+import { credentials, credentialFilters } from "./credentials.js";
+import {
+  calculateBottleneck,
+  calculateInventory,
+  calculateLineBalance,
+  calculateOee,
+  calculatePareto,
+} from "./engineering-calculations.js";
+
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 $("#year").textContent = new Date().getFullYear();
 window.addEventListener("load", () => window.lucide?.createIcons(), { once: true });
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character]);
+}
+
+const credentialGrid = $("#credential-grid");
+const credentialFiltersRoot = $(".credential-filters");
+let selectedCredentialFilter = "all";
+function renderCredentialFilters() {
+  credentialFiltersRoot.innerHTML = credentialFilters.map(({ id, label }) => `
+    <button type="button" class="filter-chip${id === selectedCredentialFilter ? " active" : ""}" data-filter="${id}" aria-pressed="${id === selectedCredentialFilter}">${escapeHtml(label)}</button>
+  `).join("");
+  credentialFiltersRoot.querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => {
+      selectedCredentialFilter = button.dataset.filter;
+      renderCredentialFilters();
+      renderCredentials();
+    });
+  });
+}
+function renderCredentials() {
+  const filtered = credentials.filter(({ category }) => selectedCredentialFilter === "all" || category === selectedCredentialFilter);
+  $(".credential-count").textContent = `${filtered.length} RECORD${filtered.length === 1 ? "" : "S"} · CANDIDATE-SUPPLIED`;
+  credentialGrid.innerHTML = filtered.map((credential) => {
+    const duplicate = credential.duplicateId
+      ? `<span class="credential-flag"><i data-lucide="triangle-alert"></i> DUPLICATE ID — VERIFY</span>`
+      : "";
+    const note = credential.verificationNote
+      ? `<p class="credential-record-note">${escapeHtml(credential.verificationNote)}</p>`
+      : "";
+    return `<article class="credential-card">
+      <div class="certificate-placeholder" aria-label="Certificate image not supplied"><i data-lucide="badge-check"></i><span class="mono">CERTIFICATE IMAGE<br>NOT PROVIDED</span></div>
+      <div class="credential-card-body">
+        <div class="credential-card-meta"><span class="credential-type">${escapeHtml(credential.type)}</span><span class="credential-pending">DOCUMENT CHECK PENDING</span></div>
+        <h3>${escapeHtml(credential.title)}</h3>
+        <p class="credential-org">${escapeHtml(credential.organization)}</p>
+        <dl><div><dt>COMPLETED</dt><dd>${escapeHtml(credential.date || "Date not supplied")}</dd></div><div><dt>CREDENTIAL ID</dt><dd>${escapeHtml(credential.id || "Not supplied")}</dd></div></dl>
+        ${credential.detail ? `<p class="credential-detail">${escapeHtml(credential.detail)}</p>` : ""}
+        ${duplicate}${note}
+        <div class="credential-actions"><span class="mono verify-placeholder">VERIFICATION URL NOT SUPPLIED</span><details class="credential-view-details"><summary class="credential-view">VIEW CERTIFICATE STATUS</summary><p>Certificate image and verification link were not supplied. Provide the original document or issuing-body URL to enable certificate viewing.</p></details></div>
+      </div>
+    </article>`;
+  }).join("");
+  window.lucide?.createIcons();
+}
+renderCredentialFilters();
+renderCredentials();
 
 const menuButton = $(".menu-toggle");
 const nav = $("#primary-nav");
@@ -47,7 +105,7 @@ function updateOee() {
     $(`#${key}-output`).value = `${value}%`;
     $(`#mini-${key}`).textContent = `${value}%`;
   });
-  const oee = values.availability * values.performance * values.quality / 10000;
+  const oee = calculateOee(values.availability, values.performance, values.quality);
   $("#oee-result").textContent = `${oee.toFixed(1)}%`;
   $("#oee-ring-value").textContent = `${oee.toFixed(1)}%`;
   const ring = $(".oee-ring");
@@ -55,6 +113,194 @@ function updateOee() {
 }
 Object.values(inputs).forEach((input) => input.addEventListener("input", updateOee));
 updateOee();
+
+const paretoInputs = $$("[data-downtime]");
+let paretoChart;
+function updatePareto() {
+  const inputValues = paretoInputs.map((input) => ({
+    label: input.dataset.downtime,
+    minutes: Number(input.value),
+  }));
+  let distribution;
+  try {
+    distribution = calculatePareto(inputValues);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    $("#pareto-summary").textContent = error.message;
+    return;
+  }
+  const { items: values, total } = distribution;
+  $("#pareto-summary").innerHTML = total
+    ? `<div class="pareto-summary-head"><span>LOSS CATEGORY</span><span>MIN</span><span>SHARE</span><span>CUMULATIVE</span></div>${values.map((item) => `<div class="pareto-summary-row"><span>${escapeHtml(item.label)}</span><strong>${item.minutes.toFixed(0)}</strong><span>${item.share.toFixed(1)}%</span><span>${item.cumulative.toFixed(1)}%</span></div>`).join("")}<p>Total illustrative downtime: <strong>${total.toFixed(0)} min</strong></p>`
+    : "<p>Enter at least one downtime minute to calculate the Pareto distribution.</p>";
+  if (paretoChart) {
+    paretoChart.data.labels = values.map(({ label }) => label);
+    paretoChart.data.datasets[0].data = values.map(({ minutes }) => minutes);
+    paretoChart.data.datasets[1].data = values.map(({ cumulative }) => cumulative);
+    paretoChart.update();
+  }
+}
+paretoInputs.forEach((input) => input.addEventListener("input", updatePareto));
+updatePareto();
+
+const stationInputs = $$("[data-station]");
+function updateBottleneck() {
+  const result = $("#bottleneck-result");
+  try {
+    const bottleneck = calculateBottleneck(stationInputs.map((input) => ({ name: input.dataset.station, seconds: Number(input.value) })));
+    result.innerHTML = `<span>LONGEST CYCLE</span><strong>${escapeHtml(bottleneck.name)} · ${bottleneck.seconds.toFixed(1)} sec</strong><span>THEORETICAL LINE RATE</span><strong>${bottleneck.unitsPerHour.toFixed(1)} units/hour</strong>`;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    result.textContent = error.message;
+  }
+}
+stationInputs.forEach((input) => input.addEventListener("input", updateBottleneck));
+updateBottleneck();
+
+const lineInputs = {
+  time: $("#line-time"),
+  demand: $("#line-demand"),
+  tasks: $$("[data-task-time]"),
+};
+function updateLineBalance() {
+  const availableMinutes = Number(lineInputs.time.value);
+  const demand = Number(lineInputs.demand.value);
+  const taskTimes = lineInputs.tasks.map((input) => Number(input.value));
+  const result = $("#line-balance-result");
+  try {
+    const balance = calculateLineBalance(availableMinutes, demand, taskTimes);
+    result.innerHTML = `<span>TAKT TIME</span><strong>${balance.taktSeconds.toFixed(2)} sec/unit</strong><span>TOTAL WORK CONTENT</span><strong>${balance.workContent.toFixed(1)} sec</strong><span>THEORETICAL MINIMUM STATIONS</span><strong>${balance.minimumStations}</strong><span>THEORETICAL BALANCE EFFICIENCY</span><strong>${balance.efficiency.toFixed(1)}%</strong>`;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    result.textContent = error.message;
+  }
+}
+[lineInputs.time, lineInputs.demand, ...lineInputs.tasks].forEach((input) => input.addEventListener("input", updateLineBalance));
+updateLineBalance();
+
+const eoqInputs = {
+  demand: $("#eoq-demand"),
+  orderCost: $("#eoq-order-cost"),
+  holdingCost: $("#eoq-holding-cost"),
+  leadTime: $("#eoq-lead-time"),
+};
+function updateEoq() {
+  const demand = Number(eoqInputs.demand.value);
+  const orderCost = Number(eoqInputs.orderCost.value);
+  const holdingCost = Number(eoqInputs.holdingCost.value);
+  const leadTime = Number(eoqInputs.leadTime.value);
+  const result = $("#eoq-result");
+  try {
+    const inventory = calculateInventory(demand, orderCost, holdingCost, leadTime);
+    result.innerHTML = `<span>ECONOMIC ORDER QUANTITY</span><strong>${inventory.quantity.toFixed(1)} units/order</strong><span>ORDERS / YEAR AT EOQ</span><strong>${inventory.ordersPerYear.toFixed(2)}</strong><span>REORDER POINT (365-DAY BASIS)</span><strong>${inventory.reorderPoint.toFixed(1)} units</strong>`;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    result.textContent = error.message;
+  }
+}
+Object.values(eoqInputs).forEach((input) => input.addEventListener("input", updateEoq));
+updateEoq();
+
+const dmaicChecks = $$(".dmaic-list input");
+function updateDmaicProgress() {
+  const checked = dmaicChecks.filter((input) => input.checked).length;
+  $("#dmaic-progress").value = checked;
+  $("#dmaic-progress-label").textContent = `${checked} / ${dmaicChecks.length} steps checked`;
+}
+dmaicChecks.forEach((input) => input.addEventListener("change", updateDmaicProgress));
+
+const emailAddress = "vsujith369369@gmail.com";
+$("#copy-email").addEventListener("click", async () => {
+  const button = $("#copy-email");
+  try {
+    await navigator.clipboard.writeText(emailAddress);
+    button.setAttribute("aria-label", "Email address copied");
+    button.title = "Email copied";
+  } catch (error) {
+    const temporary = document.createElement("textarea");
+    temporary.value = emailAddress;
+    temporary.setAttribute("readonly", "");
+    temporary.style.position = "fixed";
+    temporary.style.opacity = "0";
+    document.body.append(temporary);
+    temporary.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (fallbackError) {
+      console.warn("Clipboard fallback was unavailable; email address remains visible for manual copying.", fallbackError);
+    }
+    temporary.remove();
+    if (!copied) {
+      button.title = "Copy unavailable — select the displayed email address";
+      console.warn("Clipboard copy was unavailable; email address remains visible for manual copying.", error);
+      return;
+    }
+    button.setAttribute("aria-label", "Email address copied");
+    button.title = "Email copied";
+  }
+});
+
+$("#contact-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const formData = new FormData(event.currentTarget);
+  const name = String(formData.get("name") ?? "").trim();
+  const sender = String(formData.get("email") ?? "").trim();
+  const message = String(formData.get("message") ?? "").trim();
+  const subject = `Portfolio inquiry from ${name}`;
+  const body = `From: ${name}\nEmail: ${sender}\n\n${message}`;
+  $("#contact-form-status").textContent = "Opening your email application. Review and send the draft there.";
+  window.location.href = `mailto:${emailAddress}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+});
+
+$("#resume-download").addEventListener("click", (event) => {
+  event.preventDefault();
+  const resume = [
+    "SUJITH V.",
+    "Industrial Engineering Undergraduate | Lean Six Sigma AI Yellow Belt | Process Optimization & Operations Analytics",
+    "Chennai, Tamil Nadu, India",
+    `Email: ${emailAddress}`,
+    "Phone: +91 96795 73361",
+    "LinkedIn: https://www.linkedin.com/in/sujith-v-4132aa291",
+    "",
+    "PROFILE",
+    "Pursuing B.E. in Industrial Engineering at College of Engineering, Guindy (CEG), Anna University (July 2025 – Present), backed by a 3-year Diploma in Mechanical Engineering.",
+    "Combines practical shop-floor machining and fabrication experience with operations research, statistical process control, and AI-driven manufacturing optimization.",
+    "",
+    "EDUCATION",
+    "B.E. Industrial Engineering — College of Engineering, Guindy, Anna University | July 2025 – Present",
+    "Diploma in Mechanical Engineering — candidate-supplied scores: 91% aggregate, 94% final semester (verification pending)",
+    "",
+    "EXPERIENCE & LEADERSHIP",
+    "Co-Head, Hospitality Management — Society of Industrial Engineers (SIE), Chennai | July 2026 – Present",
+    "Marketing and Media — CEG Tech Forum | January 2026 – Present",
+    "Production Intern — FRIGATE Makerspace | dates not supplied; CNC machining, sheet-metal fabrication, welding, rapid prototyping, drawing interpretation, GD&T and dimensional inspection (candidate-supplied; details pending verification)",
+    "Industrial Press Shop Analysis — Brakes India Pvt Ltd | dates and arrangement not supplied; workflow, safety and operational efficiency analysis (candidate-supplied; details pending verification)",
+    "Elected Student Member — ASME India | Learner/Student Member since August 2025; elected April 2026",
+    "",
+    "TECHNICAL AREAS",
+    "Lean Six Sigma, DMAIC, root-cause analysis, VSM, 5S, Kaizen, SPC, quality assurance, time and motion study.",
+    "CNC machining, sheet-metal fabrication, welding, rapid prototyping, GD&T, dimensional inspection, Autodesk Fusion.",
+    "Excel, Power BI, Minitab, Python (Pandas, Matplotlib), TORA, linear programming, scheduling, inventory optimization.",
+    "AI in manufacturing, Industry 4.0, digital twins, IIoT, predictive maintenance and robotics integration.",
+    "",
+    "CREDENTIAL RECORDS",
+    ...credentials.map(({ title, organization, date, id, type, duplicateId }) =>
+      `${title} — ${organization}${date ? ` | ${date}` : ""}${id ? ` | ID: ${id}` : ""} | ${type}${duplicateId ? " | duplicate ID requires verification" : ""} | candidate-supplied; document verification pending`),
+    "",
+    "NOTE",
+    "This resume snapshot is generated from details supplied by the candidate. Confirm all dates, scores, credentials, membership details, and experience descriptions against original records before external use.",
+  ].join("\n");
+  const blob = new Blob([resume], { type: "text/plain;charset=utf-8" });
+  const downloadUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = downloadUrl;
+  link.download = "Sujith-V-Industrial-Engineering-Resume.txt";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+});
 
 const moduleInfo = {
   factory: {
@@ -103,7 +349,7 @@ const revealObserver = new IntersectionObserver((entries, observer) => {
     observer.unobserve(entry.target);
   });
 }, { threshold: 0.12 });
-$$(".section-heading,.about-copy,.section-topline,.capability-card,.project-feature,.project-card,.lab-heading,.lab-workspace,.roadmap-step,.contact-layout").forEach((element) => {
+$$(".section-heading,.about-copy,.section-topline,.profile-summary,.highlight-card,.timeline-entry,.capability-card,.competency-card,.project-feature,.project-card,.case-study,.credential-card,.lab-heading,.lab-workspace,.industry-concepts article,.analytics-tool,.roadmap-step,.contact-layout").forEach((element) => {
   element.classList.add("reveal");
   revealObserver.observe(element);
 });
@@ -168,6 +414,53 @@ async function loadCharts() {
         },
       },
     });
+    const paretoCanvas = $("#pareto-chart");
+    if (paretoCanvas) {
+      paretoChart = new Chart(paretoCanvas, {
+        type: "bar",
+        data: {
+          labels: [],
+          datasets: [
+            {
+              type: "bar",
+              label: "Downtime (min)",
+              data: [],
+              backgroundColor: "rgba(37,149,255,.62)",
+              borderColor: "#2595ff",
+              borderWidth: 1,
+              yAxisID: "y",
+              order: 2,
+            },
+            {
+              type: "line",
+              label: "Cumulative share",
+              data: [],
+              borderColor: "#f0b354",
+              backgroundColor: "#f0b354",
+              pointRadius: 3,
+              tension: 0.18,
+              yAxisID: "y1",
+              order: 1,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#b9c5d0", font: { family: "DM Mono", size: 9 } } },
+            tooltip: { backgroundColor: "#121923", titleFont: { family: "DM Mono" }, bodyFont: { family: "DM Mono" } },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: "#8b98a9", font: { family: "DM Mono", size: 8 } } },
+            y: { beginAtZero: true, title: { display: true, text: "Minutes", color: "#8b98a9" }, grid: { color: "rgba(139,152,169,.13)" }, ticks: { color: "#8b98a9" } },
+            y1: { beginAtZero: true, max: 100, position: "right", title: { display: true, text: "Cumulative %", color: "#f0b354" }, grid: { drawOnChartArea: false }, ticks: { color: "#f0b354", callback: (value) => `${value}%` } },
+          },
+        },
+      });
+      updatePareto();
+    }
   } catch (error) {
     console.warn("Optional Chart.js visualization could not load; the illustrative OEE calculator is still available.", error);
     canvas.setAttribute("aria-label", "Illustrative trend chart could not be loaded. The live OEE simulator remains available.");

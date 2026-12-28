@@ -1,8 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#080b10"/>
-  <path d="M0 450 1200 170M0 520 1200 240M80 0v630M160 0v630M240 0v630M320 0v630M400 0v630M480 0v630M560 0v630M640 0v630M720 0v630M800 0v630M880 0v630M960 0v630M1040 0v630M1120 0v630" stroke="#1b2b35" stroke-width="1" opacity=".6"/>
-  <text x="95" y="146" fill="#00d9ff" font-family="monospace" font-size="18" letter-spacing="4">INDUSTRIAL ENGINEERING · CHENNAI, IN</text>
-  <text x="90" y="315" fill="#f4f7fa" font-family="Arial,sans-serif" font-size="98" font-weight="700" letter-spacing="-5">ENGINEERING</text>
-  <text x="90" y="422" fill="#00d9ff" font-family="Arial,sans-serif" font-size="98" font-weight="700" letter-spacing="-5">BEYOND EFFICIENCY.</text>
-  <text x="98" y="500" fill="#9eacb8" font-family="monospace" font-size="19" letter-spacing="2">V. SUJITH / INDUSTRIAL INTELLIGENCE</text>
+  <rect width="1200" height="630" fill="#0b111a"/>
+  <path d="M0 450 1200 170M0 520 1200 240M80 0v630M160 0v630M240 0v630M320 0v630M400 0v630M480 0v630M560 0v630M640 0v630M720 0v630M800 0v630M880 0v630M960 0v630M1040 0v630M1120 0v630" stroke="#24364a" stroke-width="1" opacity=".6"/>
+  <text x="95" y="146" fill="#398bff" font-family="monospace" font-size="18" letter-spacing="4">INDUSTRIAL ENGINEERING · CHENNAI, IN</text>
+  <text x="90" y="290" fill="#f4f7fa" font-family="Arial,sans-serif" font-size="98" font-weight="700" letter-spacing="-5">SUJITH V.</text>
+  <text x="90" y="386" fill="#f0b354" font-family="Arial,sans-serif" font-size="69" font-weight="700" letter-spacing="-3">ENGINEERING</text>
+  <text x="90" y="467" fill="#f0b354" font-family="Arial,sans-serif" font-size="69" font-weight="700" letter-spacing="-3">BEYOND EFFICIENCY.</text>
+  <text x="98" y="530" fill="#9eacb8" font-family="monospace" font-size="16" letter-spacing="2">PROCESS IMPROVEMENT / MANUFACTURING / ANALYTICS</text>
 </svg>
